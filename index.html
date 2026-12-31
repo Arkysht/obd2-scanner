@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>OBD2 сканер</title>
+<style>
+:root{--bg:#eef1ee;--card:#fff;--ink:#17201b;--dim:#5b6860;--line:#d3dad5;--acc:#0b7a4b;--accink:#fff;--warn:#a85a00;--warnbg:#fff1dc;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1411;--card:#18201c;--ink:#e6eee9;--dim:#94a39a;--line:#2b3731;--acc:#4fd08f;--accink:#06160d;--warn:#ffb454;--warnbg:#33260f;--bad:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;padding:0 0 calc(76px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+header b{font-size:17px}
+#status{font-size:14px;color:var(--dim);text-align:right}
+#status.on{color:var(--acc);font-weight:600}
+main{max-width:720px;margin:0 auto;padding:16px}
+section[hidden]{display:none}
+h2{font-size:18px;margin:24px 0 8px}h2:first-child{margin-top:0}
+p{margin:0 0 12px}.dim{color:var(--dim);font-size:14px}
+button,select,input{font:inherit;color:inherit}
+.btn{min-height:48px;padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+.btn.main{background:var(--acc);color:var(--accink);border-color:var(--acc);font-weight:600}
+.btn.bad{color:var(--bad);border-color:var(--bad)}
+.btn:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}.row>.btn{flex:1 1 150px}
+.note{background:var(--warnbg);border-radius:10px;padding:12px 14px;margin:0 0 14px;white-space:pre-line}
+label.f{display:block;margin:0 0 14px;font-size:14px;color:var(--dim)}
+label.f select{display:block;width:100%;margin-top:4px;min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px;font-size:16px}
+dl{margin:0;background:var(--card);border-radius:12px;padding:4px 14px}
+dl div{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--line)}dl div:last-child{border:0}
+dt{color:var(--dim)}dd{margin:0;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(min-width:600px){#tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.tile{text-align:left;background:var(--card);border:2px solid transparent;border-radius:12px;padding:10px 12px;cursor:pointer;min-width:0}
+.tile.sel{border-color:var(--acc)}
+.tile span{display:block;font-size:13px;color:var(--dim);line-height:1.25;min-height:2.5em}
+.tile b{font-size:28px;font-weight:650;font-variant-numeric:tabular-nums}.tile i{font-style:normal;font-size:14px;color:var(--dim);margin-left:4px}
+#chart{background:var(--card);border-radius:12px;padding:12px 14px;margin-bottom:12px}
+#chart svg{display:block;width:100%;height:130px}
+#chart .top{display:flex;justify-content:space-between;gap:10px;font-size:14px;color:var(--dim)}
+.pick{display:flex;gap:10px;align-items:center;min-height:44px;border-bottom:1px solid var(--line)}
+.pick input{width:22px;height:22px;accent-color:var(--acc)}
+summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:600}
+.dtc{background:var(--card);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.dtc b{font-size:20px;margin-right:8px;font-variant-numeric:tabular-nums}.dtc em{font-style:normal;font-size:13px;color:var(--warn)}
+.dtc p{margin:4px 0 0}
+#log{background:var(--card);border-radius:12px;padding:12px;height:48vh;overflow:auto;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 12px}
+#cmdf{display:flex;gap:10px;margin-bottom:12px}#cmd{flex:1;min-width:0;min-height:48px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 12px;font-size:16px}
+nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:2}
+nav button{flex:1;min-height:58px;border:0;background:none;color:var(--dim);cursor:pointer;font-size:14px;border-top:3px solid transparent}
+nav button[aria-current=true]{color:var(--acc);border-top-color:var(--acc);font-weight:600}
+dialog{border:0;border-radius:14px;background:var(--card);color:var(--ink);max-width:min(420px,calc(100vw - 32px));padding:20px}dialog::backdrop{background:#0009}
+</style>
+</head>
+<body>
+<header><b>OBD2 сканер</b><span id="status" role="status">Не подключено</span></header>
+<main>
+<section id="t-car">
+  <div id="msg" class="note" hidden></div>
+  <div class="row"><button class="btn main" id="bConn">Подключить адаптер</button><button class="btn" id="bDemo">Демо без машины</button><button class="btn" id="bOff" hidden>Отключить</button></div>
+  <label class="f">Протокол
+    <select id="proto">
+      <option value="0">Определить автоматически</option>
+      <option value="1">J1850 PWM (Ford до середины 2000-х)</option>
+      <option value="2">J1850 VPW (GM, США)</option>
+      <option value="3">ISO 9141-2</option>
+      <option value="4">KWP2000, медленная инициализация</option>
+      <option value="5">KWP2000, быстрая инициализация</option>
+      <option value="6">CAN 11 бит, 500 кбит/с</option>
+      <option value="7">CAN 29 бит, 500 кбит/с</option>
+      <option value="8">CAN 11 бит, 250 кбит/с</option>
+      <option value="9">CAN 29 бит, 250 кбит/с</option>
+    </select></label>
+  <p class="dim">Вставьте адаптер в разъём, включите зажигание и нажмите «Подключить». В настройках Bluetooth телефона ничего сопрягать не нужно.</p>
+  <div id="info"></div>
+</section>
+<section id="t-live" hidden>
+  <div id="chart"></div>
+  <div id="tiles"></div>
+  <div class="row" style="margin-top:14px"><button class="btn" id="bRec">Начать запись</button><button class="btn" id="bCsv" disabled>Сохранить CSV</button></div>
+  <p class="dim" id="recinfo"></p>
+  <details><summary>Выбрать параметры</summary><p class="dim">Чем меньше параметров, тем чаще они обновляются. На старых протоколах это заметно.</p><div id="picker"></div></details>
+</section>
+<section id="t-dtc" hidden>
+  <div class="row"><button class="btn main" id="bRead">Прочитать ошибки</button><button class="btn" id="bCopy" disabled>Скопировать отчёт</button></div>
+  <div id="dtcs"><p class="dim">Подключитесь и нажмите «Прочитать ошибки».</p></div>
+  <button class="btn bad" id="bClear" disabled>Стереть ошибки</button>
+</section>
+<section id="t-log" hidden>
+  <pre id="log" tabindex="0"></pre>
+  <form id="cmdf"><input id="cmd" aria-label="Команда" placeholder="Например, 010C или ATRV" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn">Отправить</button></form>
+  <button class="btn" id="bLog">Скопировать журнал</button>
+</section>
+</main>
+<nav><button data-t="car">Машина</button><button data-t="live">Приборы</button><button data-t="dtc">Ошибки</button><button data-t="log">Журнал</button></nav>
+<dialog id="dlg"><h2>Стереть ошибки?</h2><p>Заглушите двигатель, оставьте зажигание включённым. Вместе с кодами сотрутся стоп-кадр и готовность мониторов. Сначала сохраните отчёт: если причина не устранена, ошибка вернётся.</p><div class="row"><button class="btn" id="dNo">Отмена</button><button class="btn bad" id="dYes">Стереть</button></div></dialog>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id), sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const hx=(n,l=2)=>n.toString(16).toUpperCase().padStart(l,"0");
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const store={get(k,d){try{return JSON.parse(localStorage.getItem("obd_"+k))??d}catch{return d}},set(k,v){try{localStorage.setItem("obd_"+k,JSON.stringify(v))}catch{}}};
+
+/* ---------- Параметры режима 01: название, единица, знаков после запятой, формула, мин. байт ---------- */
+const w=d=>d[0]*256+d[1], pct=d=>d[0]*100/255, trim=d=>(d[0]-128)*100/128, tmp=d=>d[0]-40;
+const PIDS={
+0x04:["Нагрузка двигателя","%",0,pct,1],0x05:["Температура ОЖ","°C",0,tmp,1],
+0x06:["Коррекция краткая, банк 1","%",1,trim,1],0x07:["Коррекция долгая, банк 1","%",1,trim,1],
+0x08:["Коррекция краткая, банк 2","%",1,trim,1],0x09:["Коррекция долгая, банк 2","%",1,trim,1],
+0x0A:["Давление топлива","кПа",0,d=>d[0]*3,1],0x0B:["Давление во впуске (MAP)","кПа",0,d=>d[0],1],
+0x0C:["Обороты","об/мин",0,d=>w(d)/4,2],0x0D:["Скорость","км/ч",0,d=>d[0],1],
+0x0E:["Угол зажигания","°",1,d=>d[0]/2-64,1],0x0F:["Температура впуска","°C",0,tmp,1],
+0x10:["Расход воздуха (MAF)","г/с",1,d=>w(d)/100,2],0x11:["Дроссель","%",0,pct,1],
+0x1F:["Время работы","с",0,w,2],0x21:["Пробег с Check Engine","км",0,w,2],
+0x22:["Давление топлива (отн.)","кПа",0,d=>w(d)*0.079,2],0x23:["Давление в рампе","кПа",0,d=>w(d)*10,2],
+0x2C:["Команда EGR","%",0,pct,1],0x2F:["Уровень топлива","%",0,pct,1],
+0x31:["Пробег после сброса","км",0,w,2],0x33:["Атмосферное давление","кПа",0,d=>d[0],1],
+0x3C:["Температура катализатора","°C",0,d=>w(d)/10-40,2],0x42:["Напряжение блока","В",1,d=>w(d)/1000,2],
+0x43:["Абсолютная нагрузка","%",0,d=>w(d)*100/255,2],0x44:["Заданная лямбда","λ",2,d=>w(d)/32768,2],
+0x45:["Дроссель (отн.)","%",0,pct,1],0x46:["Температура снаружи","°C",0,tmp,1],
+0x49:["Педаль газа D","%",0,pct,1],0x4A:["Педаль газа E","%",0,pct,1],0x4C:["Заданный дроссель","%",0,pct,1],
+0x5C:["Температура масла","°C",0,tmp,1],0x5E:["Расход топлива","л/ч",1,d=>w(d)/20,2]};
+for(let i=0;i<8;i++){const n=`банк ${i<4?1:2}, датчик ${i%4+1}`;
+ PIDS[0x14+i]=["Лямбда-зонд: "+n,"В",2,d=>d[0]/200,1];
+ PIDS[0x24+i]=["Лямбда: "+n,"λ",2,d=>w(d)/32768,2];
+ PIDS[0x34+i]=["Лямбда (ШДК): "+n,"λ",2,d=>w(d)/32768,2];}
+const fmt=(p,v)=>v==null?"–":v.toFixed(PIDS[p][2]).replace("-","−").replace(".",",");
+
+/* ---------- Расшифровка кодов ---------- */
+const DTC={P0100:"Датчик расхода воздуха (MAF): цепь",P0101:"MAF: показания вне диапазона",P0102:"MAF: низкий сигнал",P0103:"MAF: высокий сигнал",P0105:"Датчик давления во впуске (MAP): цепь",P0106:"MAP: показания вне диапазона",P0107:"MAP: низкий сигнал",P0108:"MAP: высокий сигнал",P0110:"Датчик температуры впуска: цепь",P0111:"Датчик температуры впуска: вне диапазона",P0112:"Датчик температуры впуска: низкий сигнал",P0113:"Датчик температуры впуска: высокий сигнал",P0115:"Датчик температуры ОЖ: цепь",P0116:"Датчик температуры ОЖ: вне диапазона",P0117:"Датчик температуры ОЖ: низкий сигнал",P0118:"Датчик температуры ОЖ: высокий сигнал",P0120:"Датчик дросселя A: цепь",P0121:"Датчик дросселя A: вне диапазона",P0122:"Датчик дросселя A: низкий сигнал",P0123:"Датчик дросселя A: высокий сигнал",P0125:"ОЖ слишком холодная для работы по лямбде",P0128:"Термостат: двигатель не выходит на рабочую температуру",P0170:"Коррекция топлива, банк 1",P0171:"Бедная смесь, банк 1",P0172:"Богатая смесь, банк 1",P0173:"Коррекция топлива, банк 2",P0174:"Бедная смесь, банк 2",P0175:"Богатая смесь, банк 2",P0190:"Датчик давления в рампе: цепь",P0191:"Датчик давления в рампе: вне диапазона",P0192:"Датчик давления в рампе: низкий сигнал",P0193:"Датчик давления в рампе: высокий сигнал",P0200:"Цепь форсунок",P0230:"Топливный насос: первичная цепь",P0234:"Наддув выше нормы",P0299:"Наддув ниже нормы",P0300:"Случайные пропуски зажигания в нескольких цилиндрах",P0325:"Датчик детонации 1: цепь",P0335:"Датчик положения коленвала: цепь",P0336:"Датчик положения коленвала: вне диапазона",P0340:"Датчик положения распредвала: цепь",P0341:"Датчик положения распредвала: вне диапазона",P0400:"EGR: неверный поток",P0401:"EGR: недостаточный поток",P0402:"EGR: избыточный поток",P0403:"EGR: управляющая цепь",P0410:"Подача вторичного воздуха",P0411:"Вторичный воздух: неверный поток",P0420:"Эффективность катализатора ниже порога, банк 1",P0430:"Эффективность катализатора ниже порога, банк 2",P0440:"Система улавливания паров топлива",P0441:"Пары топлива: неверный поток продувки",P0442:"Пары топлива: малая утечка",P0443:"Клапан продувки адсорбера: цепь",P0446:"Пары топлива: цепь вентиляции",P0455:"Пары топлива: большая утечка",P0460:"Датчик уровня топлива: цепь",P0480:"Вентилятор охлаждения 1: управляющая цепь",P0500:"Датчик скорости автомобиля",P0501:"Датчик скорости: вне диапазона",P0505:"Система холостого хода",P0506:"Холостой ход ниже нормы",P0507:"Холостой ход выше нормы",P0560:"Напряжение бортовой сети",P0562:"Низкое напряжение бортовой сети",P0563:"Высокое напряжение бортовой сети",P0600:"Связь между блоками",P0601:"Блок управления: ошибка контрольной суммы памяти",P0603:"Блок управления: ошибка энергозависимой памяти",P0605:"Блок управления: ошибка ПЗУ",P0606:"Блок управления: ошибка процессора",P0700:"Неисправность АКПП: коды хранятся в блоке коробки",P0705:"Датчик положения селектора: цепь",P0715:"Датчик скорости входного вала/турбины",P0720:"Датчик скорости выходного вала",P0730:"Неверное передаточное отношение",P1000:"У Ford: самопроверка систем ещё не завершена. Обычно появляется после сброса ошибок или отключения АКБ и сама по себе не означает поломку"};
+function describe(c){
+ if(DTC[c])return DTC[c];
+ let m=/^P030([1-9])$/.exec(c);if(m)return `Пропуски зажигания, цилиндр ${m[1]}`;
+ m=/^P020([1-8])$/.exec(c);if(m)return `Форсунка цилиндра ${m[1]}: цепь`;
+ m=/^P035([1-8])$/.exec(c);if(m)return `Катушка зажигания ${m[1]}: первичная или вторичная цепь`;
+ m=/^P01(\d\d)$/.exec(c);
+ if(m){const n=+m[1],g=[[30,1,1],[36,1,2],[42,1,3],[50,2,1],[56,2,2],[62,2,3]].find(x=>n>=x[0]&&n<x[0]+6);
+  if(g)return `Лямбда-зонд, банк ${g[1]}, датчик ${g[2]}: `+["цепь","низкий сигнал","высокий сигнал","медленная реакция","нет активности","цепь подогрева"][n-g[0]];}
+ if(/^[PCBU][13]/.test(c)&&!/^P3[4-9]/.test(c))return "Код производителя: значение зависит от марки, ищите по коду и модели";
+ return {P:"Двигатель или трансмиссия",C:"Шасси",B:"Кузов",U:"Связь между блоками"}[c[0]]+": описания этого кода в приложении нет";
+}
+const dtcCode=(a,b)=>"PCBU"[a>>6]+(a>>4&3)+hx(a&15,1)+hx(b);
+
+/* ---------- Разбор ответа ELM327 (заголовки включены, пробелы выключены) ---------- */
+class ObdError extends Error{}
+const ERR=[[/UNABLE TO CONNECT/,"Адаптер не смог связаться с блоком управления"],[/BUS INIT.*ERROR|BUS ERROR|CAN ERROR|FB ERROR/,"Ошибка шины"],[/LV RESET|ACT ALERT|LP ALERT/,"Адаптер перезагрузился или засыпает: проверьте питание"],[/BUFFER FULL/,"Буфер адаптера переполнен"],[/BUS BUSY/,"Шина занята"]];
+function parse(text,proto){
+ const t=text.toUpperCase().replace(/SEARCHING\.*/g,"").replace(/BUS INIT:\s*\.*\s*OK/g,"");
+ const lines=t.split(/[\r\n]+/).map(s=>s.replace(/\s/g,"")).filter(Boolean), out=[], multi={};
+ const bytes=s=>s.match(/../g)?.map(x=>parseInt(x,16))||[];
+ for(const l of lines){
+  if(!/^[0-9A-F]+$/.test(l))continue;
+  if(proto>=6){
+   const n=(proto===6||proto===8)?3:8, id=l.slice(0,n), d=bytes(l.slice(n)); if(!d.length)continue;
+   const k=d[0]>>4;
+   if(k===0)out.push({ecu:id,data:d.slice(1,1+(d[0]&15))});
+   else if(k===1){const m={ecu:id,len:(d[0]&15)*256+d[1],data:d.slice(2),next:1};multi[id]=m;out.push(m);}
+   else if(k===2&&multi[id]){const m=multi[id];if((d[0]&15)===m.next){m.data.push(...d.slice(1));m.next=(m.next+1)&15;}else m.bad=true;}
+  }else{const d=bytes(l);if(l.length%2===0&&d.length>=5)out.push({ecu:hx(d[2]),data:d.slice(3,-1)});}
+ }
+ const ok=out.filter(m=>!m.bad&&(m.len==null||m.data.length>=m.len)).map(m=>({ecu:m.ecu,data:m.len==null?m.data:m.data.slice(0,m.len)}));
+ if(!ok.length)for(const[r,s]of ERR)if(r.test(t))throw new ObdError(s);
+ return ok;
+}
+
+/* ---------- Связь по Bluetooth LE ---------- */
+const U=s=>`0000${s}-0000-1000-8000-00805f9b34fb`;
+const SERVICES=[U("fff0"),U("ffe0"),U("18f0"),"e7810a71-73ae-499d-8c15-faa9aef0c3f2","49535343-fe7d-4ae5-8fa9-9fafd205e455","6e400001-b5a3-f393-e0a9-e50e24dcca9e",U("ffb0"),U("ae30"),U("ff12")];
+class Ble{
+ constructor(){this.name="";this.onData=()=>{};this.onClose=()=>{};}
+ async open(){
+  this.dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:SERVICES});
+  this.name=this.dev.name||"BLE-адаптер";
+  this.dev.addEventListener("gattserverdisconnected",()=>this.onClose());
+  const g=await this.dev.gatt.connect(); let sv=[];
+  try{sv=await g.getPrimaryServices();}catch{}
+  if(!sv.length)for(const u of SERVICES)try{sv.push(await g.getPrimaryService(u));}catch{}
+  this.cands=[];
+  for(const s of sv){let ch=[];try{ch=await s.getCharacteristics();}catch{continue;}
+   const wr=ch.filter(c=>c.properties.write||c.properties.writeWithoutResponse), nt=ch.filter(c=>c.properties.notify||c.properties.indicate);
+   addLog("i","Служба "+s.uuid+": "+ch.map(c=>c.uuid.slice(0,8)).join(", "));
+   for(const n of nt)for(const x of [...wr].sort((a,b)=>(a===n)-(b===n)))this.cands.push([n,x]);}
+  if(!this.cands.length){this.close();throw new ObdError("Подключились к «"+this.name+"», но это не похоже на ELM327 с Bluetooth LE. Возможно, выбрано не то устройство.");}
+ }
+ async use([n,x]){
+  if(this.n&&this.n!==n){try{await this.n.stopNotifications();}catch{}}
+  if(this.n!==n){this.n=n;const dec=new TextDecoder();
+   n.addEventListener("characteristicvaluechanged",e=>{if(this.n===n)this.onData(dec.decode(e.target.value));});
+   await n.startNotifications();}
+  this.x=x;
+ }
+ async write(s){
+  const b=new TextEncoder().encode(s);
+  for(let i=0;i<b.length;i+=20){const p=b.slice(i,i+20);
+   if(this.x.properties.write&&this.x.writeValueWithResponse)await this.x.writeValueWithResponse(p);
+   else if(this.x.properties.writeWithoutResponse&&this.x.writeValueWithoutResponse)await this.x.writeValueWithoutResponse(p);
+   else await this.x.writeValue(p);}
+ }
+ close(){try{this.dev.gatt.disconnect();}catch{}}
+}
+
+/* ---------- Симулятор: отвечает как настоящий ELM327 на шине J1850 PWM ---------- */
+class Sim{
+ constructor(){this.name="Демо-адаптер";this.cands=[0];this.t0=Date.now();this.codes=[[0x01,0x71],[0x03,0x01]];this.pend=[[0x04,0x20]];this.onData=()=>{};this.onClose=()=>{};}
+ async open(){} async use(){} close(){}
+ pid(p){const t=(Date.now()-this.t0)/1000,s=(a,f=1)=>a*Math.sin(t*f),dr=Math.max(0,Math.sin(t/7)),c=x=>Math.max(0,Math.min(255,Math.round(x))),W=x=>[Math.round(x)>>8&255,Math.round(x)&255];
+  const m={0x00:[0xBE,0x1F,0xB8,0x11],0x01:[(this.codes.length?0x80:0)|this.codes.length,0x07,0x65,this.codes.length?0:0x65],
+  0x04:[c(60+dr*110+s(4,3))],0x05:[c(40+Math.min(90,35+t*1.5))],0x06:[c(140+s(6,2))],0x07:[c(147)],0x0C:W((820+dr*2300+s(15,4))*4),0x0D:[c(dr*85)],0x0E:[c(148+dr*30)],0x0F:[c(62+s(1,.2))],0x10:W((3.1+dr*28)*100),0x11:[c(34+dr*90)],0x13:[3],0x14:[c(90+s(70,3)),255],0x15:[c(130+s(12)),255],0x1C:[6],0x1F:W(t),0x20:[0x80,0x02,0x00,0x00],0x21:W(this.codes.length?132:0),0x2F:[140]};return m[p];}
+ answer(q){
+  if(q==="ATZ"||q==="ATI")return "ELM327 v1.5"; if(q==="ATRV")return "14.1V"; if(q==="ATDPN")return "A1"; if(q.startsWith("AT"))return "OK";
+  const b=q.match(/../g).map(x=>parseInt(x,16)), L=d=>"416B10"+d.map(x=>hx(x)).join("")+"5A", six=c=>[...c.flat(),0,0,0,0,0,0].slice(0,6);
+  if(b[0]===1){const v=this.pid(b[1]);return v?L([0x41,b[1],...v]):"NO DATA";}
+  if(b[0]===2){if(!this.codes.length)return "NO DATA";if(b[1]===2)return L([0x42,2,0,...this.codes[0]]);const v={4:[82],5:[128],6:[153],7:[147],0x0C:[0x0D,0x20],0x0D:[0],0x0F:[60],0x10:[1,0x2C],0x11:[36]}[b[1]];return v?L([0x42,b[1],0,...v]):"NO DATA";}
+  if(b[0]===3)return this.codes.length?L([0x43,...six(this.codes)]):"NO DATA";
+  if(b[0]===7)return this.pend.length?L([0x47,...six(this.pend)]):L([0x47,0,0,0,0,0,0]);
+  if(b[0]===4){this.codes=[];this.pend=[];return L([0x44]);}
+  return "NO DATA";
+ }
+ async write(s){const q=s.trim();setTimeout(()=>this.onData(this.answer(q)+"\r\r>"),35);}
+}
+
+/* ---------- Очередь команд ---------- */
+class Elm{
+ constructor(t){this.t=t;this.buf="";this.q=Promise.resolve();this.proto=0;t.onData=s=>{this.buf+=s.replace(/\0/g,"");if(this.buf.includes(">")&&this.done)this.done();};}
+ cmd(c,ms=4000){const r=this.q.then(()=>this._cmd(c,ms));this.q=r.catch(()=>{});return r;}
+ wait(ms){return new Promise(r=>{if(this.buf.includes(">"))return r(true);const id=setTimeout(()=>{this.done=null;r(false);},ms);this.done=()=>{clearTimeout(id);this.done=null;r(true);};});}
+ async _cmd(c,ms){
+  if(this.dead)throw new ObdError("Соединение закрыто");
+  this.buf="";addLog(">",c);await this.t.write(c+"\r");
+  if(!await this.wait(ms)){
+   if(this.dead)throw new ObdError("Соединение закрыто");
+   addLog("!","нет ответа за "+ms/1000+" с");this.buf="";
+   try{await this.t.write(" ");}catch{}      // любой символ прерывает зависший запрос
+   await this.wait(500);await sleep(50);
+   throw new ObdError("Адаптер не отвечает");}
+  const s=this.buf.slice(0,this.buf.indexOf(">")).replace(/\r+/g,"\n").trim();
+  addLog("<",s);return s;
+ }
+ async ask(c,ms=6000){return parse(await this.cmd(c,ms),this.proto);}
+ async setup(){for(const c of ["ATE0","ATL0","ATS0","ATH1","ATAT1"])await this.cmd(c);}
+ async handshake(){
+  for(const cand of this.t.cands){
+   try{await this.t.use(cand);const r=await this.cmd("ATZ",3000);if(r){this.ver=(r.match(/(ELM|STN|OBD|VLINK)[^\n]*/i)||[r.split("\n").pop()])[0];await sleep(100);await this.setup();return;}}catch(e){addLog("!",e.message);}
+  }
+  throw new ObdError("Адаптер подключился, но не отвечает на команды ELM327. Выньте его из разъёма на 10 секунд и попробуйте снова.");
+ }
+ async tryProto(p,ms){
+  await this.cmd("ATSP"+p);
+  const raw=await this.cmd("0100",ms);
+  let n=p;
+  if(!p){const m=/^A?([1-9A-C])$/.exec((await this.cmd("ATDPN")).trim());n=m?parseInt(m[1],16):/(^|\n)7E[89A-F]/i.test(raw)?6:/(^|\n)18DA/i.test(raw)?7:3;}
+  if(!parse(raw,n).some(m=>m.data[0]===0x41&&m.data[1]===0))throw new ObdError("Нет ответа по протоколу "+p);
+  this.proto=n;
+ }
+ async findCar(sel,progress){
+  if(sel)return this.tryProto(sel,15000);
+  try{return await this.tryProto(0,25000);}catch(e){if(this.dead)throw e;}
+  for(const p of [1,6,5,4,3,7,8,9,2]){progress("Пробую протокол "+PROTO[p]+"…");try{return await this.tryProto(p,12000);}catch(e){if(this.dead)throw e;}}
+  throw new ObdError("Адаптер работает, но машина не отвечает.\n• Проверьте, что зажигание включено.\n• На старых Ford частая причина: дешёвый клон ELM327 без поддержки J1850 PWM. С другой машиной он при этом может работать.\n• Машина может быть выпущена до OBD2.");
+ }
+}
+const PROTO=["авто","J1850 PWM","J1850 VPW","ISO 9141-2","KWP2000 (медл.)","KWP2000 (быстр.)","CAN 11/500","CAN 29/500","CAN 11/250","CAN 29/250","J1939","CAN польз. 1","CAN польз. 2"];
+
+/* ---------- Состояние ---------- */
+let elm=null,busy=false,supported=[],sel=[],focus=0x0C,vals={},hist={},rec=null,rows=[],recT=0,report="",tab="car",logs=[],lock=null,miss={};
+const addLog=(k,s)=>{logs.push(new Date().toLocaleTimeString("ru-RU")+" "+k+" "+s);if(logs.length>1500)logs.splice(0,500);if(tab==="log")drawLog();};
+function drawLog(){const e=$("log"),end=e.scrollHeight-e.scrollTop-e.clientHeight<60;e.textContent=logs.slice(-300).join("\n");if(end)e.scrollTop=e.scrollHeight;}
+const status=(s,on)=>{$("status").textContent=s;$("status").className=on?"on":"";};
+const note=s=>{$("msg").hidden=!s;$("msg").textContent=s||"";};
+function ui(){const on=!!elm?.ready;$("bConn").hidden=$("bDemo").hidden=on;$("bOff").hidden=!on&&!busy;$("bConn").disabled=$("bDemo").disabled=$("proto").disabled=busy;$("proto").disabled=busy||on;$("bRead").disabled=!on;if(!on)$("bClear").disabled=true;$("bRec").disabled=!on&&!rec;}
+function show(t){tab=t;for(const s of ["car","live","dtc","log"])$("t-"+s).hidden=s!==t;document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-current",b.dataset.t===t));if(t==="log")drawLog();if(t==="live")drawLive();scrollTo(0,0);}
+
+async function connect(T){
+ if(busy||elm)return;
+ note("");if(T===Ble&&!navigator.bluetooth){note(NOBLE);return;}
+ busy=true;ui();let e=null;
+ try{
+  status("Поиск адаптера…");const t=new T();await t.open();
+  e=elm=new Elm(t);t.onClose=()=>{if(elm===e)drop("Связь с адаптером потеряна. Подключитесь снова.");};
+  status("Проверка адаптера…");await e.handshake();
+  status("Связь с машиной…");await e.findCar(+$("proto").value,status);
+  status("Чтение данных…");await readCar(e);
+  if(elm!==e)return;
+  e.ready=true;status(T===Sim?"Демо-режим":"Подключено",true);
+  try{lock=await navigator.wakeLock?.request("screen");}catch{}
+  poll(e);
+ }catch(x){
+  if(e&&elm!==e)return;
+  const cancel=x.name==="NotFoundError";drop(cancel?"":x instanceof ObdError?x.message:"Не удалось подключиться: "+x.message);
+ }finally{busy=false;ui();}
+}
+function drop(msg){const e=elm;elm=null;if(e){e.dead=true;e.done?.();e.t.onClose=()=>{};e.t.close();}if(rec)toggleRec();try{lock?.release();}catch{}lock=null;status("Не подключено");note(msg);if(msg)show("car");ui();}
+
+async function readCar(e){
+ const set=new Set();
+ for(let base=0;base<=0xC0;base+=0x20){
+  let more=false,r=[];try{r=await e.ask("01"+hx(base));}catch{break;}
+  for(const{data:d}of r)if(d[0]===0x41&&d[1]===base)for(let i=0;i<32;i++)if(d[2+(i>>3)]>>(7-i%8)&1){if(i===31)more=true;else set.add(base+i+1);}
+  if(!more)break;
+ }
+ supported=[...set].filter(p=>PIDS[p]).sort((a,b)=>a-b);
+ vals={};hist={};miss={};rows=[];$("bCsv").disabled=true;$("recinfo").textContent="";
+ const saved=store.get("sel",[0x0C,0x0D,0x05,0x04,0x06,0x07,0x14,0x10]).filter(p=>supported.includes(p));
+ sel=saved.length?saved:supported.slice(0,6);focus=sel.includes(0x0C)?0x0C:sel[0];
+ let vin="";try{vin=readVin(await e.ask("0902"));}catch{}
+ let volt="";try{volt=await e.cmd("ATRV");}catch{}
+ const mon=await monitors(e);
+ $("info").innerHTML="<h2>Автомобиль</h2><dl>"+[["Протокол",PROTO[e.proto]||e.proto],["VIN",vin||"блок не сообщает"],["Напряжение в разъёме",/^\d/.test(volt)?volt.replace("V"," В").replace(".",","):"–"],["Доступно параметров",supported.length],["Check Engine",mon?(mon.mil?"горит":"не горит"):"–"],["Адаптер",e.t.name+", "+e.ver]].map(([a,b])=>`<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join("")+"</dl>"+(mon?.list.length?"<h2>Готовность мониторов</h2><dl>"+mon.list.map(([n,ok])=>`<div><dt>${n}</dt><dd>${ok?"готов":"не завершён"}</dd></div>`).join("")+"</dl>":"");
+ drawPicker();drawLive();
+}
+function readVin(ms){
+ let b=[];for(const{data:d}of ms.filter(m=>m.ecu===ms[0].ecu))if(d[0]===0x49&&d[1]===2)b.push(...d.slice(3));
+ const s=String.fromCharCode(...b).replace(/[^A-HJ-NPR-Z0-9]/g,"");return s.length===17?s:"";
+}
+async function monitors(e){
+ let r;try{r=(await e.ask("0101")).filter(m=>m.data[0]===0x41&&m.data[1]===1&&m.data.length>=6);}catch{return null;}
+ if(!r.length)return null;
+ const [A,B,C,D]=r[0].data.slice(2),list=[];
+ ["Пропуски зажигания","Топливная система","Компоненты"].forEach((n,i)=>{if(B>>i&1)list.push([n,!(B>>(i+4)&1)]);});
+ (B&8?["Катализатор NMHC","NOx / SCR",,"Наддув",,"Датчик выхлопных газов","Сажевый фильтр","EGR / VVT"]:["Катализатор","Подогрев катализатора","Пары топлива","Вторичный воздух","Кондиционер","Лямбда-зонды","Подогрев лямбда-зондов","EGR"]).forEach((n,i)=>{if(n&&C>>i&1)list.push([n,!(D>>i&1)]);});
+ return{mil:r.some(m=>m.data[2]&0x80),count:r.reduce((s,m)=>s+(m.data[2]&0x7F),0),list};
+}
+
+/* ---------- Приборы ---------- */
+async function poll(e){
+ let fails=0;
+ while(elm===e){
+  if((tab!=="live"&&!rec)||e.hold||!sel.length){await sleep(200);continue;}
+  const row={t:(Date.now()-recT)/1000};
+  for(const p of [...sel]){
+   if(elm!==e||e.hold)break;
+   try{
+    const m=(await e.ask("01"+hx(p),3000)).find(m=>m.data[0]===0x41&&m.data[1]===p&&m.data.length>=2+PIDS[p][4]);
+    if(m){const v=PIDS[p][3](m.data.slice(2));vals[p]=v;row[p]=v;(hist[p]??=[]).push([Date.now(),v]);if(hist[p].length>400)hist[p].shift();miss[p]=0;fails=0;}
+    else if((miss[p]=(miss[p]||0)+1)>2)vals[p]=null;
+   }catch(x){vals[p]=null;if(++fails>=8&&elm===e)return drop("Машина перестала отвечать. Проверьте зажигание и подключитесь снова.");await sleep(100);}
+   if(tab==="live")drawVals();
+  }
+  if(rec&&elm===e&&Object.keys(row).length>1){rows.push(row);$("recinfo").textContent=`Идёт запись: ${rows.length} строк, ${Math.round(row.t)} с`;}
+  await sleep(0);
+ }
+}
+function drawPicker(){$("picker").innerHTML=supported.map(p=>`<label class="pick"><input type="checkbox" value="${p}" ${sel.includes(p)?"checked":""}>${PIDS[p][0]}</label>`).join("");}
+function drawLive(){
+ $("tiles").innerHTML=sel.map(p=>`<button class="tile${p===focus?" sel":""}" data-p="${p}" aria-pressed="${p===focus}"><span>${PIDS[p][0]}</span><b id="v${p}">–</b><i>${PIDS[p][1]}</i></button>`).join("")||`<p class="dim" style="grid-column:1/-1">${elm?"Выберите параметры ниже.":"Подключитесь к адаптеру на вкладке «Машина», и здесь появятся живые показания."}</p>`;
+ drawVals();
+}
+function drawVals(){
+ for(const p of sel){const e=$("v"+p);if(e)e.textContent=fmt(p,vals[p]);}
+ const c=$("chart"),now=Date.now(),h=(hist[focus]||[]).filter(x=>now-x[0]<60000);c.hidden=!sel.length;if(c.hidden)return;
+ let lo=Math.min(...h.map(x=>x[1])),hi=Math.max(...h.map(x=>x[1]));if(!h.length)lo=hi=0;
+ const top=`<div class="top"><span>${PIDS[focus][0]}, ${PIDS[focus][1]}</span><span>${h.length?`мин ${fmt(focus,lo)}, макс ${fmt(focus,hi)}`:""}</span></div>`;
+ if(hi-lo<1e-6){hi+=1;lo-=1;}
+ const pts=h.map(([t,v])=>`${(600-(now-t)/100).toFixed(1)},${(124-(v-lo)/(hi-lo)*118).toFixed(1)}`).join(" ");
+ c.innerHTML=top+`<svg viewBox="0 0 600 130" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="var(--acc)" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg><div class="top"><span>−60 с</span><span>сейчас</span></div>`;
+}
+function toggleRec(){
+ if(rec){rec=null;$("bRec").textContent="Начать запись";$("bCsv").disabled=!rows.length;$("recinfo").textContent=`Запись остановлена: ${rows.length} строк.`;}
+ else{rows=[];recT=Date.now();rec=true;$("bRec").textContent="Остановить запись";$("bCsv").disabled=true;}
+ ui();
+}
+function csv(){const ps=[...new Set(rows.flatMap(r=>Object.keys(r).filter(k=>k!=="t").map(Number)))];
+ const n=v=>v==null?"":String(+v.toFixed(3)).replace(".",",");
+ return "\ufeff"+["Время, с",...ps.map(p=>PIDS[p][0]+", "+PIDS[p][1])].map(s=>`"${s}"`).join(";")+"\n"+rows.map(r=>[n(r.t),...ps.map(p=>n(r[p]))].join(";")).join("\n");}
+async function saveCsv(){
+ const f=new File([csv()],"obd_"+new Date().toISOString().slice(0,16).replace(/[:T]/g,"-")+".csv",{type:"text/csv"});
+ if(navigator.canShare?.({files:[f]})){try{return await navigator.share({files:[f]});}catch(x){if(x.name==="AbortError")return;}}
+ const a=document.createElement("a");a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+}
+
+/* ---------- Ошибки ---------- */
+async function readCodes(e,mode){
+ const r=(await e.ask(mode,8000)).filter(m=>m.data[0]===0x40+parseInt(mode,16));
+ if(!r.length)return null;
+ const out=new Set();
+ for(const{data}of r){const d=data.slice(e.proto>=6?2:1);for(let i=0;i+1<d.length;i+=2)if(d[i]||d[i+1])out.add(dtcCode(d[i],d[i+1]));}
+ return[...out];
+}
+async function readDtc(){
+ const e=elm;if(!e?.ready||e.hold)return;e.hold=true;$("bRead").disabled=$("bClear").disabled=true;$("dtcs").innerHTML='<p class="dim">Читаю…</p>';
+ try{
+  const mon=await monitors(e),res=[];
+  for(const[m,n]of[["03","Сохранённые"],["07","Ожидающие подтверждения"],["0A","Постоянные"]]){let c=null;try{c=await readCodes(e,m);}catch(x){if(elm!==e)throw x;if(m==="03")throw x;}res.push([m,n,c]);}
+  let st=res[0][2];if(st===null&&mon&&mon.count===0)st=res[0][2]=[];
+  let fr=[];
+  if(st?.length)try{
+   const f=(await e.ask("020200")).find(m=>m.data[0]===0x42&&m.data[1]===2);
+   if(f&&(f.data[3]||f.data[4])){fr.push(["Код",dtcCode(f.data[3],f.data[4])]);
+    for(const p of [0x0C,0x0D,0x05,0x04,0x06,0x07,0x0B,0x10,0x0F,0x11]){const m=(await e.ask("02"+hx(p)+"00")).find(m=>m.data[0]===0x42&&m.data[1]===p&&m.data.length>=3+PIDS[p][4]);if(m)fr.push([PIDS[p][0],fmt(p,PIDS[p][3](m.data.slice(3)))+" "+PIDS[p][1]]);}}
+  }catch{}
+  let h="",txt=["Отчёт OBD2, "+new Date().toLocaleString("ru-RU"),"Протокол: "+PROTO[e.proto]];
+  if(mon){h+=`<p>Check Engine ${mon.mil?"<b>горит</b>":"не горит"}. Кодов по данным блока: ${mon.count}.</p>`;txt.push("Check Engine: "+(mon.mil?"горит":"не горит")+", кодов: "+mon.count);}
+  for(const[m,n,c]of res){
+   if(c===null&&m!=="03"){txt.push(n+": блок не поддерживает запрос или не ответил");h+=`<h2>${n}</h2><p class="dim">Блок не ответил на этот запрос. Старые машины его часто не поддерживают.</p>`;continue;}
+   h+=`<h2>${n}</h2>`;txt.push("",n+":");
+   if(c===null){h+='<div class="note">Блок не ответил, поэтому неизвестно, есть ли ошибки. Попробуйте ещё раз.</div>';txt.push("нет ответа");}
+   else if(!c.length){h+="<p>Нет.</p>";txt.push("нет");}
+   else for(const k of c){h+=`<div class="dtc"><b>${k}</b><p>${describe(k)}</p></div>`;txt.push(k+" "+describe(k));}
+  }
+  if(fr.length){h+="<h2>Стоп-кадр</h2><p class='dim'>Показания в момент появления ошибки.</p><dl>"+fr.map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join("")+"</dl><br>";txt.push("","Стоп-кадр:",...fr.map(x=>x.join(": ")));}
+  $("dtcs").innerHTML=h;report=txt.join("\n");$("bCopy").disabled=false;$("bClear").disabled=false;
+ }catch(x){$("dtcs").innerHTML=`<div class="note">Не удалось прочитать ошибки: ${esc(x.message)}. Это не значит, что их нет.</div>`;}
+ finally{e.hold=false;ui();}
+}
+async function clearDtc(){
+ $("dlg").close();const e=elm;if(!e?.ready||e.hold)return;e.hold=true;$("bClear").disabled=true;let ok=false,why="блок не подтвердил сброс";
+ try{ok=(await e.ask("04",10000)).some(m=>m.data[0]===0x44);await sleep(500);}catch(x){why=x.message;}
+ e.hold=false;
+ if(ok)await readDtc();
+ $("dtcs").insertAdjacentHTML("afterbegin",`<div class="note">${ok?"Блок подтвердил сброс. Ниже результат повторного чтения.":"Ошибки не стёрты: "+esc(why)+". Проверьте, что двигатель заглушён, а зажигание включено."}</div>`);ui();
+ if(!ok)$("bClear").disabled=!elm;
+}
+async function copy(s,b){const o=b.textContent;let ok=true;try{await navigator.clipboard.writeText(s);}catch{const t=document.createElement("textarea");t.value=s;document.body.append(t);t.select();ok=document.execCommand("copy");t.remove();}b.textContent=ok?"Скопировано":"Не удалось скопировать";setTimeout(()=>b.textContent=o,1500);}
+
+/* ---------- События ---------- */
+const NOBLE="Этот браузер не умеет работать с Bluetooth. На iPhone откройте эту же страницу по https в бесплатном браузере Bluefy. Демо-режим работает везде.";
+$("bConn").onclick=()=>connect(Ble);$("bDemo").onclick=()=>connect(Sim);$("bOff").onclick=()=>drop("");
+$("proto").value=store.get("proto","0");$("proto").onchange=e=>store.set("proto",e.target.value);
+document.querySelector("nav").onclick=e=>{const b=e.target.closest("button");if(b)show(b.dataset.t);};
+$("tiles").onclick=e=>{const b=e.target.closest(".tile");if(b){focus=+b.dataset.p;drawLive();}};
+$("picker").onchange=()=>{sel=[...$("picker").querySelectorAll("input:checked")].map(x=>+x.value);if(!sel.includes(focus))focus=sel[0];store.set("sel",sel);drawLive();};
+$("bRec").onclick=toggleRec;$("bCsv").onclick=saveCsv;$("bRead").onclick=readDtc;$("bClear").onclick=()=>$("dlg").showModal();
+$("dNo").onclick=()=>$("dlg").close();$("dYes").onclick=clearDtc;$("bCopy").onclick=e=>copy(report,e.target);$("bLog").onclick=e=>copy(logs.join("\n"),e.target);
+$("cmdf").onsubmit=async ev=>{ev.preventDefault();const c=$("cmd").value.toUpperCase().replace(/\s/g,"");if(!c)return;
+ if(!elm?.ready)return addLog("!","Сначала подключитесь");
+ if(!/^(AT[A-Z0-9@]+|(01|02|03|06|07|09|0A|1A|21|22)([0-9A-F]{2})*)$/.test(c))return addLog("!","Здесь разрешены только AT-команды и запросы на чтение. Стереть ошибки можно на вкладке «Ошибки».");
+ $("cmd").value="";const e=elm;e.hold=true;
+ try{await e.cmd(c,10000);if(/^AT(Z|D$|WS|E|H|S\d|L|SP|TP|PC)/.test(c)){await e.setup();await e.cmd("ATSP"+hx(e.proto,1));addLog("i","Настройки связи восстановлены");}}catch(x){addLog("!",x.message);}finally{e.hold=false;}};
+document.addEventListener("visibilitychange",async()=>{if(!document.hidden&&elm?.ready)try{lock=await navigator.wakeLock?.request("screen");}catch{}});
+if(!navigator.bluetooth)note(NOBLE);
+show("car");ui();
+</script>
+</body>
+</html>
