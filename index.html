@@ -79,9 +79,10 @@ dialog{border:0;border-radius:14px;background:var(--card);color:var(--ink);max-w
 <section id="t-live" hidden>
   <div id="chart"></div>
   <div id="tiles"></div>
+  <p class="dim" id="rate" style="margin-top:10px"></p>
   <div class="row" style="margin-top:14px"><button class="btn" id="bRec">Начать запись</button><button class="btn" id="bCsv" disabled>Сохранить CSV</button></div>
   <p class="dim" id="recinfo"></p>
-  <details><summary>Выбрать параметры</summary><p class="dim">Чем меньше параметров, тем чаще они обновляются. На старых протоколах это заметно.</p><div id="picker"></div></details>
+  <details><summary>Выбрать параметры</summary><p class="dim">Чем меньше параметров, тем чаще они обновляются. На старых протоколах это заметно. Температуры, пробег и другие медленные параметры обновляются реже.</p><div id="picker"></div></details>
 </section>
 <section id="t-dtc" hidden>
   <div class="row"><button class="btn main" id="bRead">Прочитать ошибки</button><button class="btn" id="bCopy" disabled>Скопировать отчёт</button></div>
@@ -127,6 +128,8 @@ for(let i=0;i<8;i++){const n=`банк ${i<4?1:2}, датчик ${i%4+1}`;
  PIDS[0x14+i]=["Лямбда-зонд: "+n,"В",2,d=>d[0]/200,1];
  PIDS[0x24+i]=["Лямбда: "+n,"λ",2,d=>w(d)/32768,2];
  PIDS[0x34+i]=["Лямбда (ШДК): "+n,"λ",2,d=>w(d)/32768,2];}
+// Меняются медленно: опрашиваются по одному за круг и не чаще раза в 5 с
+const SLOW=new Set([0x05,0x0F,0x1F,0x21,0x2F,0x31,0x33,0x3C,0x42,0x46,0x5C]);
 const fmt=(p,v)=>v==null?"–":v.toFixed(PIDS[p][2]).replace("-","−").replace(".",",");
 
 /* ---------- Расшифровка кодов ---------- */
@@ -195,10 +198,12 @@ class Ble{
  async write(s){
   const b=new TextEncoder().encode(s);
   for(let i=0;i<b.length;i+=20){const p=b.slice(i,i+20);
-   if(this.x.properties.write&&this.x.writeValueWithResponse)await this.x.writeValueWithResponse(p);
+   if(this.fast&&this.canFast())await this.x.writeValueWithoutResponse(p);
+   else if(this.x.properties.write&&this.x.writeValueWithResponse)await this.x.writeValueWithResponse(p);
    else if(this.x.properties.writeWithoutResponse&&this.x.writeValueWithoutResponse)await this.x.writeValueWithoutResponse(p);
    else await this.x.writeValue(p);}
  }
+ canFast(){return !!(this.x?.properties.write&&this.x.properties.writeWithoutResponse&&this.x.writeValueWithoutResponse);}
  close(){try{this.dev.gatt.disconnect();}catch{}}
 }
 
@@ -224,7 +229,7 @@ class Sim{
 
 /* ---------- Очередь команд ---------- */
 class Elm{
- constructor(t){this.t=t;this.buf="";this.q=Promise.resolve();this.proto=0;t.onData=s=>{this.buf+=s.replace(/\0/g,"");if(this.buf.includes(">")&&this.done)this.done();};}
+ constructor(t){this.t=t;this.buf="";this.q=Promise.resolve();this.proto=0;this.cnt={};this.cntBad=0;t.onData=s=>{this.buf+=s.replace(/\0/g,"");if(this.buf.includes(">")&&this.done)this.done();};}
  cmd(c,ms=4000){const r=this.q.then(()=>this._cmd(c,ms));this.q=r.catch(()=>{});return r;}
  wait(ms){return new Promise(r=>{if(this.buf.includes(">"))return r(true);const id=setTimeout(()=>{this.done=null;r(false);},ms);this.done=()=>{clearTimeout(id);this.done=null;r(true);};});}
  async _cmd(c,ms){
@@ -240,6 +245,23 @@ class Elm{
   addLog("<",s);return s;
  }
  async ask(c,ms=6000){return parse(await this.cmd(c,ms),this.proto);}
+ // Быстрый запрос параметра. Цифра в конце (010C1) говорит ELM327, сколько ответов ждать:
+ // без неё он после ответа ещё выжидает тайм-аут. Число ответов узнаём первым обычным запросом.
+ async quick(p){
+  const q="01"+hx(p),good=m=>m.data[0]===0x41&&m.data[1]===p&&m.data.length>=2+PIDS[p][4],n=this.cntBad<3&&this.cnt[p];
+  let r=await this.ask(q+(n||""),3000);
+  if(n&&!r.some(good)){r=await this.ask(q,3000);if(r.some(good)&&++this.cntBad===3)addLog("i","Адаптер не понимает число ответов, опрос обычный");}
+  else if(!n&&r.some(good)&&r.length<=9)this.cnt[p]=r.length;
+  return r.find(good);
+ }
+ // Запись без подтверждения экономит обмен по BLE. Оставляем, только если все ответы пришли и стало быстрее.
+ async tune(p){
+  const run=async()=>{const t=performance.now();for(let i=0;i<4;i++)if(!await this.quick(p))throw new ObdError("нет данных");return(performance.now()-t)/4;};
+  let a,b;
+  try{await this.quick(p);a=await run();}catch{return;}
+  if(this.t.canFast?.()){this.t.fast=true;try{b=await run();}catch{}if(!(b<a))this.t.fast=false;}
+  addLog("i","Время запроса: "+Math.round(a)+" мс"+(b?", без подтверждения записи: "+Math.round(b)+" мс":"")+(this.t.fast?" (включено)":""));
+ }
  async setup(){for(const c of ["ATE0","ATL0","ATS0","ATH1","ATAT1"])await this.cmd(c);}
  async handshake(){
   for(const cand of this.t.cands){
@@ -266,7 +288,7 @@ const PROTO=["авто","J1850 PWM","J1850 VPW","ISO 9141-2","KWP2000 (медл.
 
 /* ---------- Состояние ---------- */
 let elm=null,busy=false,supported=[],sel=[],focus=0x0C,vals={},hist={},rec=null,rows=[],recT=0,report="",tab="car",logs=[],lock=null,miss={};
-const addLog=(k,s)=>{logs.push(new Date().toLocaleTimeString("ru-RU")+" "+k+" "+s);if(logs.length>1500)logs.splice(0,500);if(tab==="log")drawLog();};
+const addLog=(k,s)=>{logs.push(new Date().toLocaleTimeString("ru-RU")+" "+k+" "+s);if(logs.length>1500)logs.splice(300,500,"… часть журнала пропущена …");if(tab==="log")drawLog();};
 function drawLog(){const e=$("log"),end=e.scrollHeight-e.scrollTop-e.clientHeight<60;e.textContent=logs.slice(-300).join("\n");if(end)e.scrollTop=e.scrollHeight;}
 const status=(s,on)=>{$("status").textContent=s;$("status").className=on?"on":"";};
 const note=s=>{$("msg").hidden=!s;$("msg").textContent=s||"";};
@@ -283,6 +305,7 @@ async function connect(T){
   status("Проверка адаптера…");await e.handshake();
   status("Связь с машиной…");await e.findCar(+$("proto").value,status);
   status("Чтение данных…");await readCar(e);
+  if(supported.length)await e.tune(supported.includes(0x0C)?0x0C:supported[0]);
   if(elm!==e)return;
   e.ready=true;status(T===Sim?"Демо-режим":"Подключено",true);
   try{lock=await navigator.wakeLock?.request("screen");}catch{}
@@ -326,20 +349,28 @@ async function monitors(e){
 
 /* ---------- Приборы ---------- */
 async function poll(e){
- let fails=0;
+ let fails=0;const last={};
  while(elm===e){
   if((tab!=="live"&&!rec)||e.hold||!sel.length){await sleep(200);continue;}
-  const row={t:(Date.now()-recT)/1000};
-  for(const p of [...sel]){
+  const now=Date.now(),recId=rec&&recT,row={t:(now-recT)/1000};
+  const due=sel.filter(p=>SLOW.has(p)&&now-(last[p]||0)>=5000).sort((a,b)=>(last[a]||0)-(last[b]||0))[0];
+  const list=sel.filter(p=>!SLOW.has(p)||p===due);
+  if(!list.length){await sleep(100);continue;}
+  for(const p of list){
    if(elm!==e||e.hold)break;
+   last[p]=Date.now();
    try{
-    const m=(await e.ask("01"+hx(p),3000)).find(m=>m.data[0]===0x41&&m.data[1]===p&&m.data.length>=2+PIDS[p][4]);
-    if(m){const v=PIDS[p][3](m.data.slice(2));vals[p]=v;row[p]=v;(hist[p]??=[]).push([Date.now(),v]);if(hist[p].length>400)hist[p].shift();miss[p]=0;fails=0;}
+    const m=await e.quick(p);
+    if(m){const v=PIDS[p][3](m.data.slice(2));vals[p]=v;row[p]=v;(hist[p]??=[]).push([Date.now(),v]);if(hist[p].length>1500)hist[p].shift();miss[p]=0;fails=0;}
     else if((miss[p]=(miss[p]||0)+1)>2)vals[p]=null;
-   }catch(x){vals[p]=null;if(++fails>=8&&elm===e)return drop("Машина перестала отвечать. Проверьте зажигание и подключитесь снова.");await sleep(100);}
+   }catch(x){vals[p]=null;if(++fails===3&&e.t.fast){e.t.fast=false;addLog("i","Запись снова с подтверждением");}if(fails>=8&&elm===e)return drop("Машина перестала отвечать. Проверьте зажигание и подключитесь снова.");await sleep(100);}
    if(tab==="live")drawVals();
   }
-  if(rec&&elm===e&&Object.keys(row).length>1){rows.push(row);$("recinfo").textContent=`Идёт запись: ${rows.length} строк, ${Math.round(row.t)} с`;}
+  const ms=Date.now()-now;
+  if(tab==="live"&&elm===e&&!e.hold)$("rate").textContent=`Обновление раз в ${(ms/1000).toFixed(1).replace(".",",")} с, на один запрос ${Math.round(ms/list.length)} мс`;
+  if(rec&&recId===recT&&elm===e&&Object.keys(row).length>1){
+   for(const p of sel)if(SLOW.has(p)&&row[p]==null&&vals[p]!=null)row[p]=vals[p];   // медленные: последнее значение
+   rows.push(row);$("recinfo").textContent=`Идёт запись: ${rows.length} строк, ${Math.round(row.t)} с`;}
   await sleep(0);
  }
 }
