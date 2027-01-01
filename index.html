@@ -27,7 +27,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 .row{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}.row>.btn{flex:1 1 150px}
 .note{background:var(--warnbg);border-radius:10px;padding:12px 14px;margin:0 0 14px;white-space:pre-line}
 label.f{display:block;margin:0 0 14px;font-size:14px;color:var(--dim)}
-label.f select{display:block;width:100%;margin-top:4px;min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px;font-size:16px}
+label.f select,label.f input{display:block;width:100%;margin-top:4px;min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px;font-size:16px}
 dl{margin:0;background:var(--card);border-radius:12px;padding:4px 14px}
 dl div{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--line)}dl div:last-child{border:0}
 dt{color:var(--dim)}dd{margin:0;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
@@ -37,6 +37,16 @@ dt{color:var(--dim)}dd{margin:0;text-align:right;overflow-wrap:anywhere;font-var
 .tile.sel{border-color:var(--acc)}
 .tile span{display:block;font-size:13px;color:var(--dim);line-height:1.25;min-height:2.5em}
 .tile b{font-size:28px;font-weight:650;font-variant-numeric:tabular-nums}.tile i{font-style:normal;font-size:14px;color:var(--dim);margin-left:4px}
+.dial .tile{text-align:center}
+.tile svg{display:block;width:100%;max-width:190px;margin:2px auto -2px}
+.tile svg path{fill:none;stroke:var(--line);stroke-width:9}.tile svg .arc{stroke:var(--acc)}
+.tile svg line{stroke:var(--ink);stroke-width:3;stroke-linecap:round;transform-origin:60px 58px;transition:transform .2s linear}
+.tile svg circle{fill:var(--ink)}.tile svg text{fill:var(--dim);font-size:9px;text-anchor:middle}
+@media(prefers-reduced-motion:reduce){.tile svg line{transition:none}}
+.edit .tile{cursor:default;border:2px dashed var(--line)}
+.edit .tile.drag{position:relative;z-index:1;border-color:var(--acc);box-shadow:0 8px 24px #0006}
+.mv{display:flex;gap:4px;margin-top:8px}.mv button{flex:1;min-width:0;min-height:44px;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:18px;cursor:pointer}
+.mv button:disabled{opacity:.35}.mv .grip{touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #chart{background:var(--card);border-radius:12px;padding:12px 14px;margin-bottom:12px}
 #chart svg{display:block;width:100%;height:130px}
 #chart .top{display:flex;justify-content:space-between;gap:10px;font-size:14px;color:var(--dim)}
@@ -78,10 +88,25 @@ dialog{border:0;border-radius:14px;background:var(--card);color:var(--ink);max-w
 </section>
 <section id="t-live" hidden>
   <div id="chart"></div>
+  <div class="row"><button class="btn" id="bView"></button><button class="btn" id="bEdit" aria-pressed="false">Переместить блоки</button></div>
+  <p class="dim" id="edithint" hidden>Тяните блок за среднюю кнопку ⠿ или двигайте стрелками. Порядок сохраняется сам.</p>
   <div id="tiles"></div>
   <p class="dim" id="rate" style="margin-top:10px"></p>
   <div class="row" style="margin-top:14px"><button class="btn" id="bRec">Начать запись</button><button class="btn" id="bCsv" disabled>Сохранить CSV</button></div>
   <p class="dim" id="recinfo"></p>
+  <details><summary>Расход топлива</summary>
+   <p id="trip"></p>
+   <label class="f">Объём бензинового двигателя, л<input id="vol" inputmode="decimal" autocomplete="off"></label>
+   <label class="f">Поправка, %<input id="corr" inputmode="text" autocomplete="off"></label>
+   <p class="dim" id="fuelmsg" role="status"></p>
+   <p class="dim">Это расчёт, а не измерение. Сравните средний расход с расходом по заправкам: если сканер показывает 10, а по заправкам выходит 11, введите поправку 10. Если меньше, введите её со знаком минус. Поездка считается на любой вкладке, пока страница на экране и выбран хотя бы один параметр расхода. Если свернуть браузер или заблокировать телефон, счёт остановится. При торможении двигателем расход считается нулевым. Для дизеля расчёт не подходит.</p>
+   <button class="btn" id="bTrip">Начать поездку заново</button>
+  </details>
+  <details><summary>Калибровка дросселя</summary>
+   <p id="thrmsg" role="status"></p>
+   <p class="dim">Машина стоит, двигатель заглушён, зажигание включено. Нажмите кнопку и за 12 секунд медленно выжмите газ до упора и отпустите. После этого закрытый дроссель будет показывать 0 %, открытый 100 %. Для другой машины повторите калибровку.</p>
+   <div class="row"><button class="btn" id="bThr">Калибровать</button><button class="btn" id="bThr0" hidden>Сбросить калибровку</button></div>
+  </details>
   <details><summary>Выбрать параметры</summary><p class="dim">Чем меньше параметров, тем чаще они обновляются. На старых протоколах это заметно. Температуры, пробег и другие медленные параметры обновляются реже.</p><div id="picker"></div></details>
 </section>
 <section id="t-dtc" hidden>
@@ -128,6 +153,9 @@ for(let i=0;i<8;i++){const n=`банк ${i<4?1:2}, датчик ${i%4+1}`;
  PIDS[0x14+i]=["Лямбда-зонд: "+n,"В",2,d=>d[0]/200,1];
  PIDS[0x24+i]=["Лямбда: "+n,"λ",2,d=>w(d)/32768,2];
  PIDS[0x34+i]=["Лямбда (ШДК): "+n,"λ",2,d=>w(d)/32768,2];}
+// Расчётные параметры: машина их не передаёт, номера вне диапазона OBD
+const LPH=0x101,P100=0x102,AVG=0x103,isCalc=p=>p>=0x100;
+PIDS[LPH]=["Расход топлива (оценка)","л/ч",1];PIDS[P100]=["Расход сейчас (оценка)","л/100 км",1];PIDS[AVG]=["Средний расход (оценка)","л/100 км",1];
 // Меняются медленно: опрашиваются по одному за круг и не чаще раза в 5 с
 const SLOW=new Set([0x05,0x0F,0x1F,0x21,0x2F,0x31,0x33,0x3C,0x42,0x46,0x5C]);
 const fmt=(p,v)=>v==null?"–":v.toFixed(PIDS[p][2]).replace("-","−").replace(".",",");
@@ -230,11 +258,11 @@ class Sim{
 /* ---------- Очередь команд ---------- */
 class Elm{
  constructor(t){this.t=t;this.buf="";this.q=Promise.resolve();this.proto=0;this.cnt={};this.cntBad=0;t.onData=s=>{this.buf+=s.replace(/\0/g,"");if(this.buf.includes(">")&&this.done)this.done();};}
- cmd(c,ms=4000){const r=this.q.then(()=>this._cmd(c,ms));this.q=r.catch(()=>{});return r;}
+ cmd(c,ms=4000,quiet){const r=this.q.then(()=>this._cmd(c,ms,quiet));this.q=r.catch(()=>{});return r;}
  wait(ms){return new Promise(r=>{if(this.buf.includes(">"))return r(true);const id=setTimeout(()=>{this.done=null;r(false);},ms);this.done=()=>{clearTimeout(id);this.done=null;r(true);};});}
- async _cmd(c,ms){
+ async _cmd(c,ms,quiet){
   if(this.dead)throw new ObdError("Соединение закрыто");
-  this.buf="";addLog(">",c);await this.t.write(c+"\r");
+  this.buf="";if(!quiet)addLog(">",c);await this.t.write(c+"\r");
   if(!await this.wait(ms)){
    if(this.dead)throw new ObdError("Соединение закрыто");
    addLog("!","нет ответа за "+ms/1000+" с");this.buf="";
@@ -242,15 +270,15 @@ class Elm{
    await this.wait(500);await sleep(50);
    throw new ObdError("Адаптер не отвечает");}
   const s=this.buf.slice(0,this.buf.indexOf(">")).replace(/\r+/g,"\n").trim();
-  addLog("<",s);return s;
+  if(!quiet)addLog("<",s);return s;
  }
- async ask(c,ms=6000){return parse(await this.cmd(c,ms),this.proto);}
+ async ask(c,ms=6000,quiet){return parse(await this.cmd(c,ms,quiet),this.proto);}
  // Быстрый запрос параметра. Цифра в конце (010C1) говорит ELM327, сколько ответов ждать:
  // без неё он после ответа ещё выжидает тайм-аут. Число ответов узнаём первым обычным запросом.
- async quick(p){
+ async quick(p,quiet){
   const q="01"+hx(p),good=m=>m.data[0]===0x41&&m.data[1]===p&&m.data.length>=2+PIDS[p][4],n=this.cntBad<3&&this.cnt[p];
-  let r=await this.ask(q+(n||""),3000);
-  if(n&&!r.some(good)){r=await this.ask(q,3000);if(r.some(good)&&++this.cntBad===3)addLog("i","Адаптер не понимает число ответов, опрос обычный");}
+  let r=await this.ask(q+(n||""),3000,quiet);
+  if(n&&!r.some(good)){r=await this.ask(q,3000,quiet);if(r.some(good)&&++this.cntBad===3)addLog("i","Адаптер не понимает число ответов, опрос обычный");}
   else if(!n&&r.some(good)&&r.length<=9)this.cnt[p]=r.length;
   return r.find(good);
  }
@@ -325,13 +353,17 @@ async function readCar(e){
   if(!more)break;
  }
  supported=[...set].filter(p=>PIDS[p]).sort((a,b)=>a-b);
- vals={};hist={};miss={};rows=[];$("bCsv").disabled=true;$("recinfo").textContent="";
+ const real=supported.length;
+ if(fuelDeps(supported))supported.push(LPH,...(supported.includes(0x0D)?[P100,AVG]:[]));
+ trip=e.t instanceof Sim?{km:0,l:0}:store.get("trip",{km:0,l:0});tripPrev=null;thrClosed=null;
+ vals={};hist={};miss={};scale={};rows=[];$("bCsv").disabled=true;$("recinfo").textContent="";
  const saved=store.get("sel",[0x0C,0x0D,0x05,0x04,0x06,0x07,0x14,0x10]).filter(p=>supported.includes(p));
- sel=saved.length?saved:supported.slice(0,6);focus=sel.includes(0x0C)?0x0C:sel[0];
+ sel=saved.length?saved:supported.slice(0,6);if(!store.get("fuelShown",false)&&supported.some(isCalc)){sel.push(...supported.filter(p=>isCalc(p)&&!sel.includes(p)));store.set("fuelShown",true);saveSel();}
+ focus=sel.includes(0x0C)?0x0C:sel[0];
  let vin="";try{vin=readVin(await e.ask("0902"));}catch{}
  let volt="";try{volt=await e.cmd("ATRV");}catch{}
  const mon=await monitors(e);
- $("info").innerHTML="<h2>Автомобиль</h2><dl>"+[["Протокол",PROTO[e.proto]||e.proto],["VIN",vin||"блок не сообщает"],["Напряжение в разъёме",/^\d/.test(volt)?volt.replace("V"," В").replace(".",","):"–"],["Доступно параметров",supported.length],["Check Engine",mon?(mon.mil?"горит":"не горит"):"–"],["Адаптер",e.t.name+", "+e.ver]].map(([a,b])=>`<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join("")+"</dl>"+(mon?.list.length?"<h2>Готовность мониторов</h2><dl>"+mon.list.map(([n,ok])=>`<div><dt>${n}</dt><dd>${ok?"готов":"не завершён"}</dd></div>`).join("")+"</dl>":"");
+ $("info").innerHTML="<h2>Автомобиль</h2><dl>"+[["Протокол",PROTO[e.proto]||e.proto],["VIN",vin||"блок не сообщает"],["Напряжение в разъёме",/^\d/.test(volt)?volt.replace("V"," В").replace(".",","):"–"],["Доступно параметров",real],["Check Engine",mon?(mon.mil?"горит":"не горит"):"–"],["Адаптер",e.t.name+", "+e.ver]].map(([a,b])=>`<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join("")+"</dl>"+(mon?.list.length?"<h2>Готовность мониторов</h2><dl>"+mon.list.map(([n,ok])=>`<div><dt>${n}</dt><dd>${ok?"готов":"не завершён"}</dd></div>`).join("")+"</dl>":"");
  drawPicker();drawLive();
 }
 function readVin(ms){
@@ -347,40 +379,169 @@ async function monitors(e){
  return{mil:r.some(m=>m.data[2]&0x80),count:r.reduce((s,m)=>s+(m.data[2]&0x7F),0),list};
 }
 
+/* ---------- Калибровка дросселя: закрыт = 0 %, открыт до упора = 100 % ---------- */
+function value(p,d){
+ const v=PIDS[p][3](d),c=p===0x11&&store.get("thr",null);
+ return c?Math.min(100,Math.max(0,(v-c.lo)/(c.hi-c.lo)*100)):v;
+}
+function thrReset(c){store.set("thr",c);vals[0x11]=null;hist[0x11]=[];thrClosed=null;thrUi();drawVals();}
+function thrUi(s){const c=store.get("thr",null),n=x=>x.toFixed(0);$("thrmsg").textContent=s||(c?`Откалибровано: закрыт ${n(c.lo)} %, открыт ${n(c.hi)} % по данным машины.`:"Не откалибровано: показывается значение, которое передаёт машина.");$("bThr0").hidden=!c;}
+async function calThr(ms=12000){
+ const e=elm;
+ if(!e?.ready||e.hold)return thrUi("Сначала подключитесь к машине.");
+ if(!supported.includes(0x11))return thrUi("Машина не передаёт положение дросселя.");
+ if(rec)return thrUi("Сначала остановите запись.");
+ e.hold=true;$("bThr").disabled=true;let msg="",lo=Infinity,hi=-Infinity;
+ try{
+  const r=await e.quick(0x0C);
+  if(!r)msg="Не удалось узнать обороты. Проверьте, что зажигание включено.";
+  else if(PIDS[0x0C][3](r.data.slice(2))>0)msg="Заглушите двигатель и снова включите зажигание, не заводя мотор.";
+  else{
+   for(const t0=Date.now();Date.now()-t0<ms&&elm===e;){
+    const m=await e.quick(0x11);if(m){const v=PIDS[0x11][3](m.data.slice(2));lo=Math.min(lo,v);hi=Math.max(hi,v);}
+    thrUi(`Медленно нажмите педаль газа до упора и отпустите. Осталось ${Math.ceil(Math.max(0,ms-Date.now()+t0)/1000)} с.`+(hi>=lo?` Сейчас от ${lo.toFixed(0)} до ${hi.toFixed(0)} %.`:""));
+   }
+   if(elm!==e)msg="Связь прервалась, калибровка не сохранена.";
+   else if(!(hi-lo>=30)) msg="Калибровка не сохранена: дроссель почти не двигался. Нажмите педаль до упора. На машинах с электронной педалью без запуска мотора это может не сработать.";
+   else thrReset({lo,hi});
+  }
+ }catch(x){msg="Калибровка не сохранена: "+x.message;}
+ finally{e.hold=false;$("bThr").disabled=false;}
+ if(msg)thrUi(msg);
+}
+
+/* ---------- Расход топлива (оценка для бензина) ---------- */
+let trip={km:0,l:0},tripPrev=null,tripSaved=0,thrClosed=null;
+const fuelCfg=()=>({vol:store.get("vol",1.4),corr:store.get("corr",0)}), VE=0.8;   // VE: среднее наполнение цилиндров, точнее не известно
+// Откуда считать: готовый расход, расход воздуха или давление во впуске
+// Если машина заявила параметр, но не отвечает на него, берём следующий источник
+function fuelDeps(s){
+ const a=[[0x5E],[0x10],[0x0B,0x0C,...(s.includes(0x0F)?[0x0F]:[])]].filter(d=>d.every(p=>s.includes(p)));
+ return a.find(d=>!d.some(p=>miss[p]>2))||a[0]||null;
+}
+// л/ч без поправки; null, если каких-то данных нет
+function fuelRaw(v,s,vol){
+ const d=fuelDeps(s);if(!d||d.some(p=>v[p]==null))return null;
+ if(d[0]===0x5E)return v[0x5E];
+ const air=d[0]===0x10?v[0x10]:v[0x0C]/120*vol*VE*v[0x0B]*28.97/(8.314*((v[0x0F]??20)+273.15));   // г/с
+ return air/14.7/745*3600;
+}
+// Отсечка: едем на передаче, обороты выше 1500, педаль отпущена. Закрытый дроссель обычно показывает не 0
+// (у Focus 20 %), поэтому его положение узнаём на холостом ходу. До первой остановки отсечка не учитывается.
+function fuelCut(v){
+ const thr=v[0x11],rpm=v[0x0C],kmh=v[0x0D];if(thr==null||rpm==null||kmh==null)return false;
+ if(kmh<3&&rpm>400&&rpm<1500)thrClosed=Math.min(thrClosed??100,thr);
+ return thrClosed!=null&&thr<=thrClosed+1&&rpm>1500&&kmh>=10;
+}
+function fuelStep(now,save){
+ const {vol,corr}=fuelCfg(),k=1+corr/100,v=vals[0x0D],cut=fuelCut(vals);let l=fuelRaw(vals,supported,vol);
+ if(l!=null&&cut&&fuelDeps(supported)[0]!==0x5E)l=0;
+ if(l!=null&&v!=null){const a=tripPrev,h=a?(now-a.t)/3600000:0;
+  if(a&&h>0&&h<10/3600){trip.l+=(a.l+l)/2*h;trip.km+=(a.v+v)/2*h;}   // большие разрывы не додумываем
+  tripPrev={t:now,l,v};
+ }else tripPrev=null;
+ vals[LPH]=l==null?null:l*k;vals[P100]=l!=null&&v>=5?l*k/v*100:null;vals[AVG]=trip.km>=0.3?trip.l*k/trip.km*100:null;
+ if(save&&now-tripSaved>5000){tripSaved=now;store.set("trip",trip);}
+ drawTrip();
+}
+function drawTrip(){const k=1+fuelCfg().corr/100,n=(x,d)=>x.toFixed(d).replace(".",",");
+ $("trip").textContent=elm&&!fuelDeps(supported)?"Эта машина не передаёт данных, по которым можно оценить расход.":`Поездка: ${n(trip.km,1)} км, около ${n(trip.l*k,2)} л`+(trip.km>=0.3?`, в среднем ${n(trip.l*k/trip.km*100,1)} л/100 км`:"");}
+
 /* ---------- Приборы ---------- */
 async function poll(e){
  let fails=0;const last={};
  while(elm===e){
-  if((tab!=="live"&&!rec)||e.hold||!sel.length){await sleep(200);continue;}
+  const calc=sel.some(isCalc),bg=tab!=="live"&&!rec;   // bg: открыта другая вкладка, считаем только поездку
+  if((bg&&!calc)||e.hold||!sel.length){await sleep(200);continue;}
   const now=Date.now(),recId=rec&&recT,row={t:(now-recT)/1000};
-  const due=sel.filter(p=>SLOW.has(p)&&now-(last[p]||0)>=5000).sort((a,b)=>(last[a]||0)-(last[b]||0))[0];
-  const list=sel.filter(p=>!SLOW.has(p)||p===due);
+  const ask=[...new Set([...(bg?[]:sel.filter(p=>!isCalc(p))),...(calc?[...fuelDeps(supported)||[],0x0D,0x0C,0x11].filter(p=>supported.includes(p)):[])])];
+  const due=ask.filter(p=>SLOW.has(p)&&now-(last[p]||0)>=5000).sort((a,b)=>(last[a]||0)-(last[b]||0))[0];
+  const list=ask.filter(p=>!SLOW.has(p)||p===due);
   if(!list.length){await sleep(100);continue;}
   for(const p of list){
    if(elm!==e||e.hold)break;
    last[p]=Date.now();
    try{
-    const m=await e.quick(p);
-    if(m){const v=PIDS[p][3](m.data.slice(2));vals[p]=v;row[p]=v;(hist[p]??=[]).push([Date.now(),v]);if(hist[p].length>1500)hist[p].shift();miss[p]=0;fails=0;}
+    const m=await e.quick(p,bg);
+    if(m){const v=value(p,m.data.slice(2));vals[p]=v;row[p]=v;(hist[p]??=[]).push([Date.now(),v]);if(hist[p].length>1500)hist[p].shift();miss[p]=0;fails=0;}
     else if((miss[p]=(miss[p]||0)+1)>2)vals[p]=null;
    }catch(x){vals[p]=null;if(++fails===3&&e.t.fast){e.t.fast=false;addLog("i","Запись снова с подтверждением");}if(fails>=8&&elm===e)return drop("Машина перестала отвечать. Проверьте зажигание и подключитесь снова.");await sleep(100);}
    if(tab==="live")drawVals();
   }
   const ms=Date.now()-now;
+  if(calc&&elm===e&&!e.hold){const t=Date.now();fuelStep(t,!(e.t instanceof Sim));
+   for(const p of sel)if(isCalc(p)&&vals[p]!=null){row[p]=vals[p];(hist[p]??=[]).push([t,vals[p]]);if(hist[p].length>1500)hist[p].shift();}
+   if(tab==="live")drawVals();}
   if(tab==="live"&&elm===e&&!e.hold)$("rate").textContent=`Обновление раз в ${(ms/1000).toFixed(1).replace(".",",")} с, на один запрос ${Math.round(ms/list.length)} мс`;
   if(rec&&recId===recT&&elm===e&&Object.keys(row).length>1){
    for(const p of sel)if(SLOW.has(p)&&row[p]==null&&vals[p]!=null)row[p]=vals[p];   // медленные: последнее значение
    rows.push(row);$("recinfo").textContent=`Идёт запись: ${rows.length} строк, ${Math.round(row.t)} с`;}
-  await sleep(0);
+  await sleep(bg?500:0);
  }
+}
+/* Шкалы циферблатов. Если значение вышло за край, шкала удваивается */
+const RANGE={0x05:[-40,140],0x0A:[0,800],0x0C:[0,7000],0x0D:[0,220],0x0E:[-20,50],0x0F:[-40,100],0x10:[0,100],0x22:[0,800],0x23:[0,20000],0x3C:[0,1000],0x42:[8,16],0x46:[-40,60],0x5C:[-40,160],6:[-25,25],7:[-25,25],8:[-25,25],9:[-25,25]};
+const UNIT={"%":[0,100],"В":[0,1],"λ":[0.5,1.5],"кПа":[0,120],"км":[0,1000],"с":[0,3600],"л/ч":[0,20],"л/100 км":[0,30]};
+let scale={},dial=store.get("dial",false),edit=false;
+function range(p,v){
+ const r=scale[p]??=[...(RANGE[p]||UNIT[PIDS[p][1]]||[0,100])];
+ if(Number.isFinite(v)&&r[0]===-r[1])while(Math.abs(v)>r[1]){r[0]*=2;r[1]*=2;}
+ else if(Number.isFinite(v)){while(v>r[1])r[1]+=r[1]-r[0];while(v<r[0])r[0]-=r[1]-r[0];}
+ return r;
+}
+const ARC="M27.5 90.5A46 46 0 1 1 92.5 90.5";
+const dialSvg=p=>`<svg viewBox="0 0 120 104" aria-hidden="true" id="d${p}"><path d="${ARC}"/><path class="arc" d="${ARC}" pathLength="100" stroke-dasharray="0 200"/><line x1="60" y1="58" x2="60" y2="24"/><circle cx="60" cy="58" r="5"/><text x="27" y="102"></text><text x="93" y="102"></text></svg>`;
+function drawDial(p){
+ const s=$("d"+p);if(!s)return;
+ const v=vals[p],[lo,hi]=range(p,v),f=x=>(Math.min(hi,Math.max(lo,x))-lo)/(hi-lo)*100,[a,b]=s.querySelectorAll("text"),ln=s.querySelector("line");
+ a.textContent=lo.toLocaleString("ru-RU");b.textContent=hi.toLocaleString("ru-RU");
+ ln.style.visibility=v==null?"hidden":"";
+ const z=f(0),x=v==null?z:f(v);   // дуга идёт от нуля: у коррекций в обе стороны
+ s.querySelector(".arc").setAttribute("stroke-dasharray",`0 ${Math.min(z,x)} ${Math.abs(x-z)} 200`);
+ ln.style.transform=`rotate(${x*2.7-135}deg)`;
+}
+// Параметры, которых нет у этой машины (или в демо), из сохранённого набора не теряем
+const saveSel=()=>store.set("sel",[...sel,...store.get("sel",[]).filter(p=>!supported.includes(p)&&!sel.includes(p))]);
+function moveTile(p,step){
+ const i=sel.indexOf(p),j=i+step;if(i<0||j<0||j>=sel.length)return;
+ [sel[i],sel[j]]=[sel[j],sel[i]];saveSel();drawLive();
+ const t=$("tiles").querySelector(`[data-p="${p}"]`),b=t.querySelector(`[data-mv="${step}"]`);(b.disabled?t.querySelector(`[data-mv="${-step}"]`):b).focus();
+}
+// Сам перетаскиваемый блок из DOM не вынимаем (иначе iPhone может оборвать касание), вокруг него переставляем соседей
+function dragTile(ev){
+ const g=ev.target.closest(".grip");if(!g||ev.button>0)return;
+ ev.preventDefault();
+ const t=g.closest(".tile"),box=$("tiles"),r0=t.getBoundingClientRect(),ox=ev.clientX-r0.left,oy=ev.clientY-r0.top;let x=ev.clientX,y=ev.clientY,dx=0,dy=0;
+ const place=()=>{
+  const all=[...box.children],i=all.indexOf(t),j=all.findIndex(c=>{if(c===t)return false;const r=c.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;});
+  if(j>i)for(let k=i+1;k<=j;k++)box.insertBefore(all[k],t);
+  else if(j>=0)for(let k=i-1;k>=j;k--)t.after(all[k]);
+  const r=t.getBoundingClientRect();dx+=x-ox-r.left;dy+=y-oy-r.top;t.style.transform=`translate(${dx}px,${dy}px)`;
+ };
+ const move=e=>{if(e.pointerId!==ev.pointerId)return;x=e.clientX;y=e.clientY;place();};
+ const timer=setInterval(()=>{const s=y<110?-10:y>innerHeight-120?10:0;if(s){scrollBy(0,s);place();}},16);
+ const end=e=>{
+  if(e.pointerId!==ev.pointerId)return;
+  clearInterval(timer);for(const n of["pointerup","pointercancel","lostpointercapture"])g.removeEventListener(n,end);g.removeEventListener("pointermove",move);
+  if(t.isConnected){sel=[...box.children].map(c=>+c.dataset.p);saveSel();}
+  drawLive();
+ };
+ try{g.setPointerCapture(ev.pointerId);}catch{}
+ t.classList.add("drag");g.addEventListener("pointermove",move);for(const n of["pointerup","pointercancel","lostpointercapture"])g.addEventListener(n,end);
 }
 function drawPicker(){$("picker").innerHTML=supported.map(p=>`<label class="pick"><input type="checkbox" value="${p}" ${sel.includes(p)?"checked":""}>${PIDS[p][0]}</label>`).join("");}
 function drawLive(){
- $("tiles").innerHTML=sel.map(p=>`<button class="tile${p===focus?" sel":""}" data-p="${p}" aria-pressed="${p===focus}"><span>${PIDS[p][0]}</span><b id="v${p}">–</b><i>${PIDS[p][1]}</i></button>`).join("")||`<p class="dim" style="grid-column:1/-1">${elm?"Выберите параметры ниже.":"Подключитесь к адаптеру на вкладке «Машина», и здесь появятся живые показания."}</p>`;
+ const ed=edit&&sel.length>0;
+ $("tiles").className=(dial?"dial ":"")+(ed?"edit":"");$("edithint").hidden=!ed;
+ $("bView").textContent=dial?"Показать цифрами":"Показать циферблатами";$("bEdit").textContent=ed?"Готово":"Переместить блоки";$("bEdit").setAttribute("aria-pressed",ed);$("bEdit").disabled=!sel.length;
+ $("tiles").innerHTML=sel.map((p,i)=>{
+  const n=PIDS[p][0],body=`<span>${n}</span>${dial?dialSvg(p):""}<b id="v${p}">–</b><i>${PIDS[p][1]}</i>`;
+  return ed?`<div class="tile" data-p="${p}">${body}<div class="mv"><button data-mv="-1" aria-label="${n}: раньше" ${i?"":"disabled"}>←</button><button class="grip" aria-label="${n}: перетащить" tabindex="-1">⠿</button><button data-mv="1" aria-label="${n}: дальше" ${i<sel.length-1?"":"disabled"}>→</button></div></div>`
+   :`<button class="tile${p===focus?" sel":""}" data-p="${p}" aria-pressed="${p===focus}">${body}</button>`;}).join("")||`<p class="dim" style="grid-column:1/-1">${elm?"Выберите параметры ниже.":"Подключитесь к адаптеру на вкладке «Машина», и здесь появятся живые показания."}</p>`;
  drawVals();
 }
 function drawVals(){
- for(const p of sel){const e=$("v"+p);if(e)e.textContent=fmt(p,vals[p]);}
+ for(const p of sel){const e=$("v"+p);if(e)e.textContent=fmt(p,vals[p]);if(dial)drawDial(p);}
  const c=$("chart"),now=Date.now(),h=(hist[focus]||[]).filter(x=>now-x[0]<60000);c.hidden=!sel.length;if(c.hidden)return;
  let lo=Math.min(...h.map(x=>x[1])),hi=Math.max(...h.map(x=>x[1]));if(!h.length)lo=hi=0;
  const top=`<div class="top"><span>${PIDS[focus][0]}, ${PIDS[focus][1]}</span><span>${h.length?`мин ${fmt(focus,lo)}, макс ${fmt(focus,hi)}`:""}</span></div>`;
@@ -420,7 +581,7 @@ async function readDtc(){
   if(st?.length)try{
    const f=(await e.ask("020200")).find(m=>m.data[0]===0x42&&m.data[1]===2);
    if(f&&(f.data[3]||f.data[4])){fr.push(["Код",dtcCode(f.data[3],f.data[4])]);
-    for(const p of [0x0C,0x0D,0x05,0x04,0x06,0x07,0x0B,0x10,0x0F,0x11]){const m=(await e.ask("02"+hx(p)+"00")).find(m=>m.data[0]===0x42&&m.data[1]===p&&m.data.length>=3+PIDS[p][4]);if(m)fr.push([PIDS[p][0],fmt(p,PIDS[p][3](m.data.slice(3)))+" "+PIDS[p][1]]);}}
+    for(const p of [0x0C,0x0D,0x05,0x04,0x06,0x07,0x0B,0x10,0x0F,0x11]){const m=(await e.ask("02"+hx(p)+"00")).find(m=>m.data[0]===0x42&&m.data[1]===p&&m.data.length>=3+PIDS[p][4]);if(m)fr.push([PIDS[p][0],fmt(p,value(p,m.data.slice(3)))+" "+PIDS[p][1]]);}}
   }catch{}
   let h="",txt=["Отчёт OBD2, "+new Date().toLocaleString("ru-RU"),"Протокол: "+PROTO[e.proto]];
   if(mon){h+=`<p>Check Engine ${mon.mil?"<b>горит</b>":"не горит"}. Кодов по данным блока: ${mon.count}.</p>`;txt.push("Check Engine: "+(mon.mil?"горит":"не горит")+", кодов: "+mon.count);}
@@ -451,8 +612,10 @@ const NOBLE="Этот браузер не умеет работать с Bluetoo
 $("bConn").onclick=()=>connect(Ble);$("bDemo").onclick=()=>connect(Sim);$("bOff").onclick=()=>drop("");
 $("proto").value=store.get("proto","0");$("proto").onchange=e=>store.set("proto",e.target.value);
 document.querySelector("nav").onclick=e=>{const b=e.target.closest("button");if(b)show(b.dataset.t);};
-$("tiles").onclick=e=>{const b=e.target.closest(".tile");if(b){focus=+b.dataset.p;drawLive();}};
-$("picker").onchange=()=>{sel=[...$("picker").querySelectorAll("input:checked")].map(x=>+x.value);if(!sel.includes(focus))focus=sel[0];store.set("sel",sel);drawLive();};
+$("bView").onclick=()=>{dial=!dial;store.set("dial",dial);drawLive();};$("bEdit").onclick=()=>{edit=!edit;drawLive();};
+$("tiles").addEventListener("pointerdown",dragTile);
+$("tiles").onclick=e=>{if(edit){const m=e.target.closest("[data-mv]");if(m)moveTile(+m.closest(".tile").dataset.p,+m.dataset.mv);return;}const b=e.target.closest(".tile");if(b){focus=+b.dataset.p;drawLive();}};
+$("picker").onchange=()=>{const on=[...$("picker").querySelectorAll("input:checked")].map(x=>+x.value);sel=[...sel.filter(p=>on.includes(p)),...on.filter(p=>!sel.includes(p))];if(!sel.includes(focus))focus=sel[0];saveSel();drawLive();};
 $("bRec").onclick=toggleRec;$("bCsv").onclick=saveCsv;$("bRead").onclick=readDtc;$("bClear").onclick=()=>$("dlg").showModal();
 $("dNo").onclick=()=>$("dlg").close();$("dYes").onclick=clearDtc;$("bCopy").onclick=e=>copy(report,e.target);$("bLog").onclick=e=>copy(logs.join("\n"),e.target);
 $("cmdf").onsubmit=async ev=>{ev.preventDefault();const c=$("cmd").value.toUpperCase().replace(/\s/g,"");if(!c)return;
@@ -460,6 +623,12 @@ $("cmdf").onsubmit=async ev=>{ev.preventDefault();const c=$("cmd").value.toUpper
  if(!/^(AT[A-Z0-9@]+|(01|02|03|06|07|09|0A|1A|21|22)([0-9A-F]{2})*)$/.test(c))return addLog("!","Здесь разрешены только AT-команды и запросы на чтение. Стереть ошибки можно на вкладке «Ошибки».");
  $("cmd").value="";const e=elm;e.hold=true;
  try{await e.cmd(c,10000);if(/^AT(Z|D$|WS|E|H|S\d|L|SP|TP|PC)/.test(c)){await e.setup();await e.cmd("ATSP"+hx(e.proto,1));addLog("i","Настройки связи восстановлены");}}catch(x){addLog("!",x.message);}finally{e.hold=false;}};
+for(const[id,lo,hi]of[["vol",0.5,10],["corr",-50,100]]){
+ const i=$(id),show=()=>i.value=String(fuelCfg()[id]).replace(".",",");show();
+ i.onchange=()=>{const s=i.value.trim().replace(",",".").replace("−","-"),n=Number(s),ok=s!==""&&n>=lo&&n<=hi;if(ok)store.set(id,n);show();$("fuelmsg").textContent=ok?"Сохранено.":`Не сохранено: нужно число от ${String(lo).replace(".",",")} до ${hi}.`;drawTrip();};}
+$("bTrip").onclick=()=>{trip={km:0,l:0};tripPrev=null;vals[AVG]=null;if(!(elm?.t instanceof Sim))store.set("trip",trip);drawTrip();drawVals();};
+trip=store.get("trip",trip);drawTrip();
+$("bThr").onclick=()=>calThr();$("bThr0").onclick=()=>thrReset(null);thrUi();
 document.addEventListener("visibilitychange",async()=>{if(!document.hidden&&elm?.ready)try{lock=await navigator.wakeLock?.request("screen");}catch{}});
 if(!navigator.bluetooth)note(NOBLE);
 show("car");ui();
